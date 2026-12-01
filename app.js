@@ -28,6 +28,7 @@ const db = window.supabase?.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const state = {
   user: null, generation: 0, area: 'all', data: {}, loaded: false, pending: null, writing: false,
   day: today(), calendarDay: today(), calendarMode: 'month', lesson: '', roster: '',
+  teachingView: 'students', curriculumSelection: {},
   syncedAt: null, error: ''
 };
 let chart;
@@ -165,6 +166,8 @@ function sessionChanged(user) {
   state.area = 'all';
   state.roster = '';
   state.lesson = '';
+  state.teachingView = 'students';
+  state.curriculumSelection = {};
   captureDraft = '';
   if ($('#editor').open) $('#editor').close();
   $('#login').hidden = !!user;
@@ -266,7 +269,7 @@ function openEditor(table,row,context = {}) {
   if (feature.fields.some(field => field.key === 'area')) {
     context.defaults.area ??= state.area === 'all' ? 'personal' : state.area;
   }
-  editor = {table,row,feature};
+  editor = {table,row,feature,parentValues:row ? {} : context.parentValues || {}};
   $('#edit-title').textContent = (row ? 'Edit ' : 'Add ') + feature.singular;
   $('#edit-status').textContent = '';
   $('#fields').replaceChildren(...feature.fields.map(field => fieldInput(field,row,context)));
@@ -288,7 +291,7 @@ $('#editor').addEventListener('close', () => { editor = null; });
 $('#edit-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!editor || state.writing) return;
-  const {table,row,feature} = editor;
+  const {table,row,feature,parentValues} = editor;
   const form = event.currentTarget;
   const submit = form.querySelector('[type=submit]');
   const formData = new FormData(form);
@@ -314,7 +317,8 @@ $('#edit-form').addEventListener('submit', async event => {
     submit.disabled = true;
     $('#edit-status').textContent = 'Saving…';
     const saved = await mutate({
-      table,row,values:feature.prepare ? feature.prepare(values,row) : values,conflict:feature.conflict
+      table,row,values:{...parentValues,...(feature.prepare ? feature.prepare(values,row) : values)},
+      conflict:feature.conflict
     });
     if (saved && $('#editor').open) $('#editor').close();
     else if ($('#editor').open) $('#edit-status').textContent = state.error || 'Save interrupted. Try again.';
@@ -742,7 +746,7 @@ function checklistCard(week) {
   }
   return node;
 }
-function teachingSection() {
+function timetableCards() {
   const week = teachingWeek();
   const classes = [...week.classes].sort((a,b)=>Date.parse(a.time) - Date.parse(b.time));
   const timetable = card('Weekly timetable','▦','blue',addButton('teaching_classes'));
@@ -761,6 +765,9 @@ function teachingSection() {
 
   const replacements = descending(records('replacement_classes'),'missed_date')
     .sort((a,b)=>Object.keys(replacementStatus).indexOf(a.status)-Object.keys(replacementStatus).indexOf(b.status));
+  return [timetable,listCard('replacement_classes',replacements,'coral'),checklistCard(week)];
+}
+function studentCards() {
   const roster = listCard('students',active('students'),'blue',undefined,row=>({
     deleteEntry:false,
     tools:[
@@ -781,7 +788,64 @@ function teachingSection() {
   const notes = descending(records('student_lesson_notes'),'lesson_date').filter(row=>!state.roster || row.student_id === state.roster);
   const notesCard = listCard('student_lesson_notes',notes,'blue',{defaults:{student_id:state.roster}});
   if (state.roster) notesCard.append(button('Show notes for all students',()=>{state.roster = '';render();}));
-  return section('Teaching',timetable,listCard('replacement_classes',replacements,'coral'),roster,notesCard,checklistCard(week));
+  return [roster,notesCard];
+}
+
+function curriculumCards() {
+  const cards = [];
+  const selection = state.curriculumSelection;
+  function curriculumList(table, parentValues = {}) {
+    const rows = records(table).filter(row=>Object.entries(parentValues).every(([key,value])=>row[key] === value))
+      .sort((a,b)=>(a.position ?? 0) - (b.position ?? 0) || a.title.localeCompare(b.title));
+    const selected = rows.find(row=>row.id === selection[table]) || rows[0];
+    const context = {parentValues};
+    if (table !== 'courses') context.defaults = {position:rows.length ? rows.at(-1).position + 1 : 0};
+    const node = listCard(table,rows,'blue',context,row=>{
+      if (table === 'lesson_tracks') return {};
+      const assigned = row.id === selected?.id;
+      const choose = button(assigned ? 'Viewing' : 'View',()=>{
+        selection[table] = row.id;
+        render();
+        document.getElementById('curriculum-select-' + row.id)?.focus();
+      });
+      choose.id = 'curriculum-select-' + row.id;
+      choose.setAttribute('aria-label','View ' + row.title);
+      choose.setAttribute('aria-pressed',String(assigned));
+      return {tools:[choose]};
+    });
+    cards.push(node);
+    return selected;
+  }
+  const course = curriculumList('courses');
+  if (!course) return cards;
+  const module = curriculumList('course_modules',{course_id:course.id});
+  if (!module) return cards;
+  const lesson = curriculumList('course_lessons',{course_id:course.id,module_id:module.id});
+  if (lesson) curriculumList('lesson_tracks',{course_id:course.id,lesson_id:lesson.id});
+  return cards;
+}
+
+function teachingSection() {
+  const views = {
+    students:['Student Tracker Dashboard',studentCards],
+    curriculum:['Curriculum Builder',curriculumCards],
+    timetable:['Timetable & Replacements',timetableCards]
+  };
+  const block = section('Teaching',...views[state.teachingView][1]());
+  const nav = element('nav','tabs teaching-tabs');
+  nav.setAttribute('aria-label','Teaching views');
+  for (const [key,[label]] of Object.entries(views)) {
+    const tab = button(label,()=>{
+      state.teachingView = key;
+      render();
+      document.getElementById('teaching-view-' + key)?.focus();
+    });
+    tab.id = 'teaching-view-' + key;
+    tab.setAttribute('aria-pressed',String(state.teachingView === key));
+    nav.append(tab);
+  }
+  block.insertBefore(nav,block.lastChild);
+  return block;
 }
 
 const timerDurations = {focus:1500,break:300};

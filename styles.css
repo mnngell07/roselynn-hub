@@ -125,3 +125,10 @@ details{margin-top:.5rem}
 .habit-row .check input{flex-shrink:0}
 .habit-row .check input:checked + span{color:#774677}
 @media(min-width:760px){.habit-periods{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.teaching-tabs{margin:.6rem 0 1rem}
+.row button[aria-pressed=true]{background:#e8f7ff;color:#12648a}
+@media(max-width:600px){
+  .teaching-tabs{width:100%;flex-wrap:wrap}
+  .teaching-tabs button{white-space:normal;text-align:left}
+}

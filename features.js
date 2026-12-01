@@ -38,7 +38,19 @@ const date = (key,label,value = today) => required(key,label,'date',{value});
 const area = select('area','Area',Object.fromEntries(Object.entries(areas).slice(1)),() => 'personal');
 const upcoming = (day,hour) => (day || today()) + 'T' + hour;
 
+function curriculumItem(title, singular, fields, details = () => []) {
+  return {title,singular,icon:'▤',fields:[required('title','Title'),...fields],
+    empty:'No ' + title.toLowerCase() + ' yet.',label:row=>row.title,details};
+}
+const position = required('position','Display order','number',{min:0,value:0});
+
 export const features = {
+  courses:curriculumItem('Courses','course',[field('description','Description','textarea')],row=>[row.description]),
+  course_modules:curriculumItem('Modules','module',[position]),
+  course_lessons:curriculumItem('Lessons','lesson',[position]),
+  lesson_tracks:curriculumItem('Tracks','track',[position,
+    required('level_count','Number of levels','number',{min:1,max:32767,value:5})],
+    row=>[row.level_count + (row.level_count === 1 ? ' level' : ' levels')]),
   tasks: {
     title:'Tasks & reminders', singular:'task', icon:'✓', empty:'Add a task or reminder to get started.',
     fields:[required('title','Task'),area,select('priority','Priority',{0:'No stars',1:'★',2:'★★',3:'★★★'},0),
