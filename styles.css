@@ -232,3 +232,14 @@ details{margin-top:.5rem}
 .teaching-lesson-title{text-align:left;white-space:normal;padding-inline:0;color:#412956}
 .teaching-replacements,.teaching-preclass{background:#fffbff}
 .teaching-replacements .card-heading,.teaching-week .card-heading{flex-wrap:wrap}
+
+.life-tabs{flex-wrap:wrap}
+.life-tabs button{white-space:normal}
+.life-workspace .card{background:linear-gradient(155deg,#fffaff,#faf3ff)}
+.faith-verse{font:italic 1.25rem Georgia,serif;background:#f4e8fc;padding:.9rem;border-radius:12px;margin-top:.7rem}
+.faith-verse .meta{margin-top:.4rem}
+.vision-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:.7rem}
+.vision-item{min-width:0;padding:.8rem;border-radius:12px;border:1px solid #eadcf0;background:#fffaff;overflow-wrap:anywhere}
+.vision-item:nth-child(even){background:#fff3f7}
+.vision-item img{width:100%;height:145px;object-fit:cover;border-radius:8px;margin-bottom:.5rem}
+.vision-item h4{font:600 1.15rem Georgia,serif;color:#542b68;margin:0 0 .3rem}

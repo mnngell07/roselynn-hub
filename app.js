@@ -28,7 +28,7 @@ const db = window.supabase?.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const state = {
   user: null, generation: 0, area: 'all', data: {}, loaded: false, pending: null, writing: false,
   day: today(), calendarDay: today(), calendarMode: 'month', lesson: '', roster: '',
-  hubPage: 'Today', financePage: 'Payday', financeMonth: today().slice(0,7), teachingView: 'students', studentId: '', studentCourse: '', studentSearch: '', studentPanel: 'Progress', teachingDay: '', replacementFilter: 'all',
+  lifeArea: 'Faith', tripId: '', hubPage: 'Today', financePage: 'Payday', financeMonth: today().slice(0,7), teachingView: 'students', studentId: '', studentCourse: '', studentSearch: '', studentPanel: 'Progress', teachingDay: '', replacementFilter: 'all',
   syncedAt: null, error: ''
 };
 let chart;
@@ -80,8 +80,9 @@ async function readTable(table) {
     if (cursor) query = query.gt('id', cursor);
     const {data, error} = await query;
     if (error) {
-      const habitTable = table === 'habits' || table === 'habit_checkoffs';
-      if (habitTable && ['PGRST205','42P01'].includes(error.code)) return null;
+      const optionalTable = ['habits','habit_checkoffs','faith_entries','travel_trips','travel_items',
+        'hub_journal_entries','hub_vision_items','hub_home_tasks'].includes(table);
+      if (optionalTable && ['PGRST205','42P01'].includes(error.code)) return null;
       throw new Error(table + ': ' + error.message);
     }
     rows.push(...data);
@@ -165,6 +166,8 @@ function sessionChanged(user) {
   state.error = '';
   state.syncedAt = null;
   state.area = 'all';
+  state.lifeArea = 'Faith';
+  state.tripId = '';
   state.hubPage = 'Today';
   state.financePage = 'Payday';
   state.financeMonth = today().slice(0,7);
@@ -354,6 +357,8 @@ $('#edit-form').addEventListener('submit', async event => {
         throw new Error('Enter both replacement times in order when scheduling.');
       }
     }
+    if (table === 'travel_trips' && values.ends_on < values.starts_on) throw new Error('Choose an end date on or after the first day.');
+    if (table === 'hub_vision_items' && values.image_url && !/^https:\/\//i.test(values.image_url)) throw new Error('Use an HTTPS image URL.');
     if (values.month_start && !values.month_start.endsWith('-01')) throw new Error('Use the first day of the budget month.');
     if (table === 'finance_entries') {
       const {kind,from_bucket_id:from,to_bucket_id:to} = values;
@@ -740,8 +745,9 @@ function personalSection() {
     weightCard.append(group('chart',canvas));
   }
   addRows(weightCard,'weight_logs',weights);
-  return section('Personal',habitCard(),expenseCard,weightCard,listCard('wellness_milestones'),
-    languageCard(),listCard('vocabulary'));
+  const archive=element('details','card wide');
+  archive.append(element('summary','','Original expense tracker'),expenseCard);
+  return section('Wellness',habitCard(),weightCard,listCard('wellness_milestones'),archive);
 }
 function drawWeightChart() {
   const canvas = $('#weight-chart');
@@ -1412,6 +1418,172 @@ function financeScreen() {
   return block;
 }
 
+const lifeAreas = ['Faith','Career & Learning','Travel','Wellness','Home & Growth'];
+
+function paintTripCountdowns() {
+  for (const label of document.querySelectorAll('[data-trip-start]')) {
+    const seconds = Math.max(0,Math.floor((Date.parse(label.dataset.tripStart)-Date.now())/1000));
+    if (!seconds) {
+      label.textContent = today() > label.dataset.tripEnd ? 'Trip complete' : 'Trip underway';
+      continue;
+    }
+    const days = Math.floor(seconds/86400);
+    const hours = Math.floor(seconds/3600)%24;
+    const minutes = Math.floor(seconds/60)%60;
+    label.textContent = days+'d '+hours+'h '+minutes+'m '+seconds%60+'s';
+  }
+}
+
+function homeTaskTools(table,row,label) {
+  return [button(label,()=>mutate({table,row,values:{completed:!row.completed}}))];
+}
+
+function travelSection() {
+  const trips=[...records('travel_trips')].sort((a,b)=>a.starts_on.localeCompare(b.starts_on));
+  const trip=trips.find(row=>row.id===state.tripId) || trips[0];
+  const chooser=card('Your trips','✧','rose',addButton('travel_trips'));
+  if (!trip) {
+    chooser.append(element('p','empty','Add a trip to start a countdown and plan your itinerary.'));
+    return section('Travel',chooser);
+  }
+  const label=element('label','','Choose a trip');
+  const select=element('select');
+  for(const row of trips){
+    const option=element('option','',row.title);
+    option.value=row.id;
+    select.append(option);
+  }
+  select.value=trip.id;
+  select.id='travel-trip-select';
+  select.addEventListener('change',()=>{
+    state.tripId=select.value;
+    render();
+    document.getElementById(select.id)?.focus();
+  });
+  label.append(select);
+  chooser.append(label);
+  const remove=button('Delete trip',()=>{
+    if(window.confirm('Delete this trip and its itinerary, packing list and budget items?')){
+      void mutate({table:'travel_trips',row:trip,remove:true});
+    }
+  },'quiet danger');
+  const overview=card(trip.title,'✧','rose',group('controls',button('Edit trip',()=>openEditor('travel_trips',trip)),remove));
+  const countdown=element('p','metric');
+  countdown.dataset.tripStart=malaysiaTimestamp(trip.starts_on+'T00:00');
+  countdown.dataset.tripEnd=trip.ends_on;
+  countdown.setAttribute('role','timer');
+  countdown.setAttribute('aria-label','Trip countdown');
+  overview.append(element('p','meta',[trip.destination,formatDay(trip.starts_on)+' – '+formatDay(trip.ends_on)].filter(Boolean).join(' · ')),
+    countdown,element('p','parking-note',trip.notes));
+  const items=records('travel_items').filter(row=>row.trip_id===trip.id);
+  const kinds={itinerary:['Itinerary','Add stop'],packing:['Packing list','Add item'],budget:['Trip budget','Add expense']};
+  const panels=Object.entries(kinds).map(([kind,[title,action]])=>{
+    const appender=button(action,()=>openEditor('travel_items',null,{defaults:{kind},parentValues:{trip_id:trip.id}}),'primary');
+    const node=card(title,'✧','rose',appender);
+    const rows=items.filter(row=>row.kind===kind);
+    if(kind==='itinerary') rows.sort((a,b)=>(a.scheduled_at || '9999').localeCompare(b.scheduled_at || '9999'));
+    if(kind==='budget'){
+      const total=key=>rows.reduce((sum,row)=>sum+Math.round(Number(row[key] || 0)*100),0)/100;
+      node.append(element('p','meta','Budget '+myr(trip.budget_myr)+' · Planned '+myr(total('planned_myr'))),
+        element('p','metric',myr(Number(trip.budget_myr)-total('actual_myr'))+' left'),
+        element('p','meta','Spent '+myr(total('actual_myr'))));
+    }
+    addRows(node,'travel_items',rows,row=>({tools:kind==='packing' ?
+      homeTaskTools('travel_items',row,row.completed?'Unpack':'Mark packed') : []}));
+    return node;
+  });
+  return section('Travel',chooser,overview,...panels);
+}
+
+function faithSection() {
+  const rows=newest(records('faith_entries'));
+  const verses=listCard('faith_entries',rows.filter(row=>row.kind==='verse'),'rose',{defaults:{kind:'verse'}});
+  verses.querySelector('h3').textContent='Bible verses';
+  const reminders=listCard('faith_entries',rows.filter(row=>row.kind==='reminder'),'rose',{defaults:{kind:'reminder'}});
+  reminders.querySelector('h3').textContent='Weekly faith reminders';
+  reminders.append(button('Add Sabbath reminder',()=>openEditor('faith_entries',null,
+    {defaults:{kind:'reminder',title:'Prepare for Sabbath',weekday:5,remind_time:'18:00'}})));
+  if(!rows.some(row=>row.kind==='verse')) {
+    const verse=element('blockquote','faith-verse','“Great is thy faithfulness.”');
+    verse.append(element('p','meta','Lamentations 3:23 · KJV'));
+    verses.append(verse);
+  }
+  return section('Faith',verses,reminders);
+}
+
+function growthSection() {
+  const board=card('Vision board','✦','rose',addButton('hub_vision_items'));
+  board.classList.add('wide');
+  const grid=group('vision-grid');
+  for(const row of newest(records('hub_vision_items'))){
+    const item=element('article','vision-item');
+    if(/^https:\/\//i.test(row.image_url || '')){
+      const img=element('img');
+      img.src=row.image_url;
+      img.alt='';
+      img.loading='lazy';
+      img.referrerPolicy='no-referrer';
+      img.addEventListener('error',()=>img.remove(),{once:true});
+      item.append(img);
+    }
+    item.append(element('h4','',row.title));
+    for(const line of features.hub_vision_items.details(row).filter(Boolean)) item.append(element('p','parking-note',line));
+    if(row.progress_percent!=null){
+      const meter=element('progress','student-progress-meter');
+      meter.max=100;
+      meter.value=row.progress_percent;
+      meter.setAttribute('aria-label',row.title+' progress');
+      item.append(element('p','meta',row.progress_percent+'% complete'),meter);
+    }
+    item.append(group('controls',button('Edit',()=>openEditor('hub_vision_items',row)),button('Delete',()=>removeRow('hub_vision_items',row),'quiet danger')));
+    grid.append(item);
+  }
+  if(!grid.children.length) grid.append(element('p','empty','Add an idea, a goal, or a picture to your vision board.'));
+  board.append(grid);
+  const journal=listCard('hub_journal_entries',descending(records('hub_journal_entries'),'entry_date'),'rose');
+  const home=listCard('hub_home_tasks',newest(records('hub_home_tasks')),'rose',undefined,row=>({
+    tools:homeTaskTools('hub_home_tasks',row,row.completed?'Reopen':'Mark done')
+  }));
+  return section('Home & Growth',board,journal,home);
+}
+
+function lifeScreen() {
+  const block=element('section','life-workspace');
+  const nav=element('nav','tabs life-tabs');
+  nav.setAttribute('aria-label','Life areas');
+  for(const [index,name] of lifeAreas.entries()){
+    const control=button(name,()=>{
+      state.lifeArea=name;
+      render();
+      document.getElementById('life-area-'+index)?.focus();
+    });
+    control.id='life-area-'+index;
+    control.setAttribute('aria-pressed',String(state.lifeArea===name));
+    nav.append(control);
+  }
+  block.append(nav);
+  const requiredTables={
+    Faith:['faith_entries'],Travel:['travel_trips','travel_items'],
+    'Home & Growth':['hub_journal_entries','hub_vision_items','hub_home_tasks']
+  };
+  if((requiredTables[state.lifeArea] || []).some(table=>state.data[table]===null)){
+    block.append(section(state.lifeArea,element('p','card','Run the Hub life areas migration in Supabase to activate this section.')));
+  } else if(state.lifeArea==='Faith') block.append(faithSection());
+  else if(state.lifeArea==='Travel') block.append(travelSection());
+  else if(state.lifeArea==='Home & Growth') block.append(growthSection());
+  else if(state.lifeArea==='Wellness') block.append(personalSection());
+  else {
+    const work=areaRows('tasks').filter(row=>row.area==='dev_ai');
+    const deadlines=records('calendar_events').filter(row=>row.event_kind==='deadline' && row.starts_at>=new Date().toISOString())
+      .sort((a,b)=>a.starts_at.localeCompare(b.starts_at));
+    const deadlineCard=listCard('calendar_events',deadlines,'blue',{defaults:{event_kind:'deadline',area:'dev_ai'}});
+    deadlineCard.querySelector('h3').textContent='Upcoming deadlines';
+    block.append(section('Career & Learning',listCard('tasks',work,'blue',{defaults:{area:'dev_ai'}}),
+      deadlineCard,languageCard(),listCard('vocabulary')),devSection());
+  }
+  return block;
+}
+
 function render() {
   renderDate();
   renderStatus();
@@ -1455,9 +1627,10 @@ function render() {
   if (state.hubPage === 'Calendar') sections.append(section('Calendar',calendarCard(),hubWeekCard(state.calendarDay)));
   if (state.hubPage === 'Finances') sections.append(financeScreen());
   if (state.hubPage === 'Teaching') sections.append(teachingSection());
-  if (state.hubPage === 'More') sections.append(personalSection(),devSection());
+  if (state.hubPage === 'More') sections.append(lifeScreen());
   drawWeightChart();
   paintTimer();
+  paintTripCountdowns();
 }
 
 renderDate();
@@ -1489,6 +1662,7 @@ window.setInterval(() => {
     render();
   }
   paintTimer();
+  paintTripCountdowns();
   document.querySelectorAll('[data-trigger]').forEach(paintTaskReminder);
 },1000);
 

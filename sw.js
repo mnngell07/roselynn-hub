@@ -1,6 +1,6 @@
 const cachePrefix = 'roselynn-hub-shell-';
-const cacheName = cachePrefix + 'v11';
-const shell = ['./', './index.html', './styles.css?v=11', './app.js?v=11', './features.js',
+const cacheName = cachePrefix + 'v12';
+const shell = ['./', './index.html', './styles.css?v=12', './app.js?v=12', './features.js',
   './config.js', './manifest.json', './icon-192.png', './icon-512.png'];
 const shellUrls = new Set(shell.map(path => new URL(path, self.registration.scope).href));
 

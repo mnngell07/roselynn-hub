@@ -51,7 +51,39 @@ const monthStart = () => today().slice(0,7)+'-01';
 const financeItem = (title,singular,fields,label,details) =>
   ({title,singular,icon:'◈',fields,label,details,empty:'No '+title.toLowerCase()+' yet.'});
 
+const lifeItem = (title,singular,icon,fields,details) =>
+  ({title,singular,icon,fields,label:row=>row.title,details,empty:'Nothing added yet.'});
+
 export const features = {
+  faith_entries:lifeItem('Faith notes','verse or reminder','✦',[
+    required('title','Verse reference or reminder name'),
+    select('kind','Type',{verse:'Bible verse',reminder:'Weekly reminder'},'verse'),
+    field('content','Verse text or note','textarea'),
+    field('weekday','Day of week','select',{options:{'':'None',...weekdays}}),
+    field('remind_time','Time in Malaysia','time')],
+    row=>[row.content,row.weekday && [weekdays[row.weekday],row.remind_time?.slice(0,5)].filter(Boolean).join(' · ')]),
+  travel_trips:lifeItem('Trips','trip','✧',[
+    required('title','Trip name'),field('destination','Destination'),date('starts_on','First day'),date('ends_on','Last day'),
+    {...money('budget_myr','Trip budget (MYR)'),value:0},field('notes','Notes','textarea')],
+    row=>[row.destination,formatDay(row.starts_on)+' – '+formatDay(row.ends_on),row.notes]),
+  travel_items:lifeItem('Trip details','trip item','✧',[
+    required('title','Item'),select('kind','Type',{itinerary:'Itinerary',packing:'Packing list',budget:'Trip expense'},'itinerary'),
+    field('scheduled_at','Date and time in Malaysia','datetime-local'),field('completed','Packed','checkbox'),
+    field('planned_myr','Estimated amount (MYR)','number',{min:0,step:.01}),
+    field('actual_myr','Actual amount (MYR)','number',{min:0,step:.01}),field('notes','Notes','textarea')],
+    row=>[formatTime(row.scheduled_at),row.planned_myr!=null && 'Estimated '+myr(row.planned_myr),
+      row.actual_myr!=null && 'Actual '+myr(row.actual_myr),row.notes]),
+  hub_journal_entries:lifeItem('Journal','journal entry','✎',[
+    date('entry_date','Date'),required('title','Title'),field('content','Entry','textarea')],
+    row=>[formatDay(row.entry_date),row.content]),
+  hub_vision_items:lifeItem('Vision board','vision card','✦',[
+    required('title','Title'),field('category','Category'),field('content','What it means to you','textarea'),
+    field('image_url','Optional HTTPS image URL','url'),field('target_date','Target date','date'),
+    field('progress_percent','Progress (%)','number',{min:0,max:100})],
+    row=>[row.category,row.content,row.target_date && formatDay(row.target_date)]),
+  hub_home_tasks:lifeItem('Home checklist','home task','✓',[
+    required('title','Task'),field('due_on','Due date','date'),field('completed','Done','checkbox'),field('notes','Notes','textarea')],
+    row=>[row.due_on && formatDay(row.due_on),row.notes]),
   finance_paydays:financeItem('Payday plans','payday plan',[
     date('month_start','Month (first day)',monthStart),money('fixed_salary','Fixed salary (MYR)'),
     bucket('salary_bucket_id','Salary account')],r=>myr(r.fixed_salary),r=>[formatDay(r.month_start)]),
