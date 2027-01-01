@@ -179,3 +179,17 @@ details{margin-top:.5rem}
 .orbit-student-editor .student-course-fields{border-color:#44545b}
 .orbit-student-editor input[type=checkbox]{accent-color:#36d98b}
 .orbit-student-editor form>.primary{background:#36d98b;border-color:#36d98b;color:#10271c}
+
+.today-panels{align-items:start}
+.today-panels .weekly-agenda{grid-row:1 / span 2}
+.today-panels #capture{grid-column:2}
+.weekly-agenda .row button{text-align:left;padding-inline:0;white-space:normal}
+.finance-toolbar{display:flex;align-items:end;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.finance-toolbar .tabs{margin:0}
+.finance-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:.6rem}
+.finance-stat{border-radius:12px;padding:.7rem;background:#f6eafa}
+.finance-stat strong{font:700 1.3rem Georgia,serif;color:#592a74}
+.finance-ring{display:grid;place-items:center;flex:none;width:58px;height:58px;border-radius:50%;background:radial-gradient(closest-side,#fffaff 78%,transparent 80%),conic-gradient(#a775bc var(--ring-fill),#eee1f2 0);font-size:.8rem;font-weight:750}
+@media(max-width:699px){.today-panels .weekly-agenda,.today-panels #capture{grid-row:auto;grid-column:auto}}
+.spending-category{margin-top:.4rem}
+.spending-bar{display:block;width:100%;height:.55rem;accent-color:#a775bc}

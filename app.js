@@ -28,7 +28,7 @@ const db = window.supabase?.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const state = {
   user: null, generation: 0, area: 'all', data: {}, loaded: false, pending: null, writing: false,
   day: today(), calendarDay: today(), calendarMode: 'month', lesson: '', roster: '',
-  teachingView: 'students', studentId: '', studentCourse: '', studentSearch: '',
+  hubPage: 'Today', financePage: 'Payday', financeMonth: today().slice(0,7), teachingView: 'students', studentId: '', studentCourse: '', studentSearch: '',
   syncedAt: null, error: ''
 };
 let chart;
@@ -164,12 +164,16 @@ function sessionChanged(user) {
   state.error = '';
   state.syncedAt = null;
   state.area = 'all';
+  state.hubPage = 'Today';
+  state.financePage = 'Payday';
+  state.financeMonth = today().slice(0,7);
   state.roster = '';
   state.lesson = '';
   state.teachingView = 'students';
   state.studentId = state.studentCourse = state.studentSearch = '';
   captureDraft = '';
   if ($('#editor').open) $('#editor').close();
+  document.querySelector('.hero').hidden = false;
   $('#login').hidden = !!user;
   $('#dashboard').hidden = !user;
   $('#account').hidden = !user;
@@ -216,6 +220,7 @@ $('#refresh').addEventListener('click', sync);
 function fieldInput(field, row, context) {
   const label = element('label', '', field.label);
   let current = row?.[field.key];
+  if (row?.all_day && field.key === 'ends_at') current = new Date(Date.parse(row.ends_at)-86400000).toISOString();
   if (!row) current = field.key in (context.defaults || {}) ? context.defaults[field.key] :
     typeof field.value === 'function' ? field.value(context) : field.value;
   let input;
@@ -225,7 +230,7 @@ function fieldInput(field, row, context) {
     if (field.table) {
       options = Object.fromEntries(records(field.table)
         .filter(item => !item.archived_at || item.id === current)
-        .map(item => [item.id, item[field.title]]));
+        .map(item => [item.id, field.table === 'finance_buckets' ? item.account_name + ' · ' + item.name : item[field.title]]));
       const placeholder = element('option', '', field.required ? 'Choose one' : 'None');
       placeholder.value = '';
       input.append(placeholder);
@@ -244,6 +249,7 @@ function fieldInput(field, row, context) {
     if (field.maxLength !== undefined) input.maxLength = field.maxLength;
   }
   input.name = field.key;
+  if (field.type === 'checkbox') input.checked = Boolean(current);
   input.required = !!field.required;
   if (current !== undefined && current !== null) {
     input.value = field.type === 'datetime-local' && row ? localDateTime(current) :
@@ -319,13 +325,21 @@ $('#edit-form').addEventListener('submit', async event => {
   const formData = new FormData(form);
   try {
     const values = Object.fromEntries(feature.fields.map(field => {
-      const raw = formData.get(field.key).trim();
+      if (field.type === 'checkbox') return [field.key,formData.has(field.key)];
+      const raw = (formData.get(field.key) ?? '').trim();
       if (!raw && field.required) throw new Error('Enter ' + field.label.toLowerCase() + '.');
       if (field.type === 'datetime-local') return [field.key,malaysiaTimestamp(raw)];
-      if (field.type === 'number') return [field.key,Number(raw)];
+      if (field.type === 'number') return [field.key,raw ? Number(raw) : null];
       if (field.type === 'date' || field.type === 'select' || field.type === 'url') return [field.key,raw || null];
       return [field.key,raw];
     }));
+    if (table === 'calendar_events' && values.all_day) {
+      const startDay = formData.get('starts_at').slice(0,10);
+      const endDay = formData.get('ends_at').slice(0,10);
+      if (endDay < startDay) throw new Error('Choose an end date on or after the start date.');
+      values.starts_at = malaysiaTimestamp(startDay + 'T00:00');
+      values.ends_at = malaysiaTimestamp(shiftDay(endDay,1) + 'T00:00');
+    }
     if (table === 'calendar_events' && values.ends_at <= values.starts_at) throw new Error('Choose an end time after the start.');
     if (table === 'teaching_classes' && values.end_time <= values.start_time) throw new Error('Choose an end time after the start.');
     if (table === 'weekly_experiments' && monday(values.week_start) !== values.week_start) throw new Error('Pick a Monday for the week.');
@@ -335,6 +349,24 @@ $('#edit-form').addEventListener('submit', async event => {
       if (Boolean(start) !== Boolean(end) || start && end <= start || values.status === 'scheduled' && !start) {
         throw new Error('Enter both replacement times in order when scheduling.');
       }
+    }
+    if (values.month_start && !values.month_start.endsWith('-01')) throw new Error('Use the first day of the budget month.');
+    if (table === 'finance_entries') {
+      const {kind,from_bucket_id:from,to_bucket_id:to} = values;
+      const valid = {
+        salary: !from && to && values.payday_month?.endsWith('-01'),
+        extra_pay: !from && to,
+        expense: from && !to,
+        transfer: from && to && from !== to,
+        adjustment: Boolean(from) !== Boolean(to)
+      };
+      if (!valid[kind]) throw new Error({
+        salary:'Choose a receiving account and the first day of an existing payday plan month.',
+        extra_pay:'Choose only the receiving account.',
+        expense:'Choose only the account used to pay.',
+        transfer:'Choose two different accounts or pots.',
+        adjustment:'Choose From to reduce a balance or To to increase it.'
+      }[kind]);
     }
     submit.disabled = true;
     $('#edit-status').textContent = 'Saving…';
@@ -722,8 +754,8 @@ function drawWeightChart() {
   });
 }
 
-function teachingWeek() {
-  const start = monday(state.calendarDay);
+function teachingWeek(selected = state.calendarDay) {
+  const start = monday(selected);
   const end = shiftDay(start,6);
   const classes = records('teaching_classes').flatMap(row=>{
     const day = shiftDay(start,row.weekday - 1);
@@ -1132,6 +1164,150 @@ function devSection() {
     listCard('learning_radar'),listCard('weekly_experiments',experiments));
 }
 
+function hubWeekCard(calendarDay = today()) {
+  const week = teachingWeek(calendarDay);
+  const agenda = [
+    ...week.classes.map(({row,day,time})=>({day,time,title:row.title,kind:'Class',open:()=>openEditor('teaching_classes',row)})),
+    ...week.replacements.map(({row,day,time})=>({day,time,title:row.student_name,kind:'Replacement',open:()=>openEditor('replacement_classes',row)}))
+  ];
+  const eventNames = {general:'Event',holiday:'Holiday',meeting:'Meeting',school_visit:'School visit',work_event:'Work event',deadline:'Deadline'};
+  for (const row of records('calendar_events')) {
+    const first = localDateTime(row.starts_at).slice(0,10);
+    const last = localDateTime(Date.parse(row.ends_at)-1).slice(0,10);
+    if (first > week.end || last < week.start) continue;
+    agenda.push({day:first < week.start ? week.start : first,time:row.starts_at,title:row.title,
+      kind:eventNames[row.event_kind] || 'Event',allDay:row.all_day,priority:row.is_priority,open:()=>openEditor('calendar_events',row)});
+  }
+  const urgent = item => item.priority || ['Holiday','Replacement','Work event','School visit','Meeting'].includes(item.kind);
+  agenda.sort((a,b)=>a.day.localeCompare(b.day) || Number(Boolean(urgent(b)))-Number(Boolean(urgent(a))) || Date.parse(a.time)-Date.parse(b.time));
+  const node=card(calendarDay === today() ? 'This week' : 'Week agenda','▦','blue',addButton('calendar_events',{day:calendarDay}));
+  node.classList.add('weekly-agenda');
+  node.append(element('p','meta',formatDay(week.start)+' – '+formatDay(week.end)));
+  for(const item of agenda){
+    const time = item.allDay ? 'All day' : localDateTime(item.time).slice(11);
+    node.append(group('row',group('',element('p','meta',formatDay(item.day)+' · '+time),
+      button(item.title,item.open)),badge(item.kind,item.kind==='Replacement'?'alert':urgent(item)?'teaching':'')));
+  }
+  if(!agenda.length) node.append(element('p','empty','Nothing scheduled for this week.'));
+  return node;
+}
+
+function financeScreen() {
+  const month=state.financeMonth;
+  const monthStart=month+'-01';
+  const inMonth=(table,key)=>records(table).filter(row=>row[key]?.slice(0,7)===month);
+  const sum=(rows,key)=>rows.reduce((total,row)=>total+Math.round(Number(row[key])*100),0)/100;
+  const lines=inMonth('finance_budget_lines','month_start');
+  const entries=inMonth('finance_entries','entry_date');
+  const payday=inMonth('finance_paydays','month_start')[0];
+  const bills=lines.filter(row=>row.kind==='bill');
+  const expenses=entries.filter(row=>row.kind==='expense');
+  const salaryLines=lines.filter(row=>row.funding==='salary');
+  const allocation=sum(salaryLines.filter(row=>row.kind==='allocation'),'planned_amount');
+  const available=Number(payday?.fixed_salary ?? 0)-sum(salaryLines.filter(row=>row.kind!=='allocation'),'planned_amount');
+  const extra=sum(entries.filter(row=>row.kind==='extra_pay'),'amount');
+  const stat=(label,value)=>group('finance-stat',element('p','meta',label),element('strong','',myr(value)));
+  const details=(title,...rows)=>{
+    const node=card(title,'◈','rose');
+    node.append(group('finance-metrics',...rows));
+    return node;
+  };
+  const defaults={defaults:{month_start:monthStart}};
+  const linesCard = rows=>listCard('finance_budget_lines',rows,'rose',defaults);
+  const views=['Payday','Fixed expenses','Accounts','Savings goals'];
+  const nav=group('tabs');
+  for(const view of views){
+    const control=button(view,()=>{state.financePage=view;render();document.getElementById('finance-view-'+views.indexOf(view))?.focus();});
+    control.id='finance-view-'+views.indexOf(view);
+    control.setAttribute('aria-pressed',String(view===state.financePage));
+    nav.append(control);
+  }
+  const picker=element('input');
+  picker.type='month';
+  picker.value=month;
+  picker.addEventListener('change',()=>{if(picker.value){state.financeMonth=picker.value;render();document.getElementById('finance-month')?.focus();}});
+  picker.id='finance-month';
+  const period=element('label','','Budget month');period.append(picker);
+  let cards;
+  if(state.financePage==='Payday'){
+    const summary=details('Payday overview',stat('Available to budget',available),stat('Still to assign',available-allocation),
+      stat('Extra pay left',extra-sum(lines.filter(row=>row.funding==='extra_pay'),'planned_amount')));
+    if(!payday) summary.append(element('p','meta','Add your fixed salary to calculate what is available.'));
+    const spending=card('Spending by category','◈','rose');
+    const categories=new Map();
+    for(const row of expenses){
+      const key=row.category.trim() || 'Uncategorized';
+      categories.set(key,(categories.get(key)||0)+Math.round(Number(row.amount)*100));
+    }
+    const maximum=Math.max(1,...categories.values());
+    for(const [label,cents] of [...categories].sort((a,b)=>b[1]-a[1])){
+      const bar=element('progress','spending-bar');
+      bar.max=maximum;
+      bar.value=cents;
+      bar.setAttribute('aria-label',label+' spending');
+      spending.append(group('spending-category',group('row',element('span','',label),element('strong','',myr(cents/100))),bar));
+    }
+    if(!categories.size) spending.append(element('p','empty','Log an expense to see spending by category.'));
+    cards=[summary,spending,listCard('finance_paydays',payday?[payday]:[],'rose',defaults),linesCard(lines),
+      listCard('finance_entries',entries,'blue',{defaults:{kind:'extra_pay'}})];
+  }else if(state.financePage==='Fixed expenses'){
+    const currentBills=listCard('finance_bills',active('finance_bills'),'rose');
+    const estimated=sum(bills,'planned_amount');
+    const actual=sum(expenses.filter(row=>row.bill_id),'amount');
+    for (const billCardRow of active('finance_bills')) {
+      const planned = sum(bills.filter(row=>row.bill_id===billCardRow.id),'planned_amount');
+      const spent = sum(expenses.filter(row=>row.bill_id===billCardRow.id),'amount');
+      currentBills.append(group('row',element('strong','',billCardRow.name),
+        element('p','meta','Planned '+myr(planned)+' · Paid '+myr(spent)+' · Left '+myr(planned-spent))));
+    }
+    cards=[details('Fixed expenses this month',stat('Estimated damage',estimated),stat('Total damage',actual),stat('Actual − estimate',actual-estimated)),
+      currentBills,linesCard(bills),listCard('finance_entries',expenses.filter(row=>row.bill_id),'blue')];
+  }else{
+    const buckets=records('finance_buckets');
+    const ledger=records('finance_entries');
+    const balances=new Map(buckets.map(row=>[row.id,Math.round(Number(row.opening_balance)*100)]));
+    for(const row of ledger){
+      const cents=Math.round(Number(row.amount)*100);
+      if(balances.has(row.from_bucket_id)) balances.set(row.from_bucket_id,balances.get(row.from_bucket_id)-cents);
+      if(balances.has(row.to_bucket_id)) balances.set(row.to_bucket_id,balances.get(row.to_bucket_id)+cents);
+    }
+    if(state.financePage==='Accounts'){
+      const accounts=card('Accounts and savings pots','◈','rose',addButton('finance_buckets'));
+      for(const row of buckets.filter(item=>!item.archived_at)){
+        accounts.append(group('row',group('',element('strong','',row.name),element('p','meta',row.account_name)),
+          group('controls',element('strong','',myr(balances.get(row.id)/100)),button('Edit',()=>openEditor('finance_buckets',row)))));
+      }
+      if(!buckets.length) accounts.append(element('p','empty','Add a bank account, GX pocket or cashbook envelope.'));
+      const destinations=new Map();
+      for(const row of lines.filter(item=>item.destination_bucket_id)){
+        destinations.set(row.destination_bucket_id,(destinations.get(row.destination_bucket_id)||0)+Math.round(Number(row.planned_amount)*100));
+      }
+      const transfers=card('Planned transfers','◈','blue');
+      for(const [id,cents] of destinations) transfers.append(group('row',element('span','',get('finance_buckets',id)?.name),element('strong','',myr(cents/100))));
+      if(!destinations.size) transfers.append(element('p','empty','Choose a destination on a budget line to plan a transfer.'));
+      cards=[accounts,transfers,listCard('finance_entries',entries,'blue',{defaults:{kind:'transfer'}})];
+    }else{
+      const goals=card('Savings goals','✦','rose',addButton('finance_goals'));
+      for(const row of active('finance_goals')){
+        const saved=(balances.get(row.bucket_id)||0)/100;
+        const percent=Math.round(saved/Number(row.target_amount)*100);
+        const ring=element('span','finance-ring',Math.max(0,percent)+'%');
+        ring.style.setProperty('--ring-fill',Math.min(100,Math.max(0,percent))+'%');
+        ring.setAttribute('aria-label',row.name+' progress');
+        goals.append(group('row',ring,group('',element('strong','',row.name),
+          element('p','meta',myr(saved)+' of '+myr(row.target_amount)),
+          element('p','meta',row.target_date ? formatDay(row.target_date) : '')),
+        group('controls',button('Edit',()=>openEditor('finance_goals',row)),button('Delete',()=>removeRow('finance_goals',row),'quiet danger'))));
+      }
+      if(!active('finance_goals').length) goals.append(element('p','empty','Add a goal and choose the pot that will fund it.'));
+      cards=[goals];
+    }
+  }
+  const block=section('Finances',...cards);
+  block.insertBefore(group('finance-toolbar',nav,period),block.lastChild);
+  return block;
+}
+
 function render() {
   renderDate();
   renderStatus();
@@ -1145,15 +1321,21 @@ function render() {
   $('#capture').replaceChildren();
   sections.replaceChildren();
   if (!state.user || !state.loaded) return;
-  for (const [area,label] of Object.entries(areas)) {
-    const tab = button(label,()=>{
-      state.area = area;
+  for (const page of ['Today','Calendar','Finances','Teaching','More']) {
+    const tab = button(page,()=>{
+      state.hubPage = page;
       render();
       tabs.querySelector('[aria-pressed="true"]')?.focus();
     });
-    tab.setAttribute('aria-pressed',String(state.area === area));
+    tab.setAttribute('aria-pressed',String(state.hubPage === page));
     tabs.append(tab);
   }
+  document.querySelector('.hero').hidden = state.hubPage !== 'Today';
+  const pinned = $('#focus').parentElement;
+  pinned.hidden = state.hubPage !== 'Today';
+  pinned.classList.add('today-panels');
+  const previousAgenda = pinned.querySelector('.weekly-agenda');
+  previousAgenda?.remove();
   renderPinned();
   const tasks = [...areaRows('tasks')].sort((a,b)=>
     Number(a.status==='completed')-Number(b.status==='completed') ||
@@ -1162,10 +1344,14 @@ function render() {
     b.created_at.localeCompare(a.created_at));
   const taskCard = listCard('tasks',tasks,'rose');
   taskCard.classList.add('wide');
-  sections.append(section('Planner',taskCard,calendarCard()));
-  if (state.area === 'all' || state.area === 'personal') sections.append(personalSection());
-  if (state.area === 'all' || state.area === 'teaching') sections.append(teachingSection());
-  if (state.area === 'all' || state.area === 'dev_ai') sections.append(devSection());
+  if (state.hubPage === 'Today') {
+    pinned.prepend(hubWeekCard());
+    sections.append(section('Personal priorities',habitCard(),taskCard));
+  }
+  if (state.hubPage === 'Calendar') sections.append(section('Calendar',calendarCard(),hubWeekCard(state.calendarDay)));
+  if (state.hubPage === 'Finances') sections.append(financeScreen());
+  if (state.hubPage === 'Teaching') sections.append(teachingSection());
+  if (state.hubPage === 'More') sections.append(personalSection(),devSection());
   drawWeightChart();
   paintTimer();
 }

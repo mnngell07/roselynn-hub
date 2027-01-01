@@ -44,7 +44,45 @@ function curriculumItem(title, singular, fields, details = () => []) {
 }
 const position = required('position','Display order','number',{min:0,value:0});
 
+const money = (key,label,min=0) => required(key,label,'number',{min,step:.01});
+const bucket = (key,label,mandatory=false) => ref(key,label,'finance_buckets','name',mandatory);
+const bill = () => ref('bill_id','Fixed expense','finance_bills','name');
+const monthStart = () => today().slice(0,7)+'-01';
+const financeItem = (title,singular,fields,label,details) =>
+  ({title,singular,icon:'◈',fields,label,details,empty:'No '+title.toLowerCase()+' yet.'});
+
 export const features = {
+  finance_paydays:financeItem('Payday plans','payday plan',[
+    date('month_start','Month (first day)',monthStart),money('fixed_salary','Fixed salary (MYR)'),
+    bucket('salary_bucket_id','Salary account')],r=>myr(r.fixed_salary),r=>[formatDay(r.month_start)]),
+  finance_buckets:financeItem('Accounts and savings pots','account or pot',[
+    required('name','Account or pot name'),required('account_name','Bank, wallet or cashbook'),
+    select('kind','Type',{account:'Account',pot:'Savings pot',cash_envelope:'Cash envelope'},'pot'),
+    money('opening_balance','Starting balance (MYR)',undefined)],
+    r=>r.name,r=>[r.account_name,'Starting balance '+myr(r.opening_balance)]),
+  finance_bills:financeItem('Fixed expenses','fixed expense',[
+    required('name','Bill name'),field('category','Category'),money('estimated_amount','Estimated bill (MYR)'),
+    field('next_due_date','Next payment date','date'),field('repeat_months','Repeats every (months)','number',{min:1}),
+    money('monthly_reserve','Set aside monthly (MYR)'),bucket('payment_bucket_id','Pay from'),bucket('reserve_bucket_id','Reserve pot')],
+    r=>r.name,r=>[myr(r.estimated_amount),r.next_due_date && 'Due '+formatDay(r.next_due_date),
+      Number(r.monthly_reserve)>0 && 'Set aside '+myr(r.monthly_reserve)+' monthly']),
+  finance_budget_lines:financeItem('Budget allocations','budget line',[
+    date('month_start','Month (first day)',monthStart),required('label','Budget line'),
+    select('kind','Purpose',{bill:'Bill due this month',reserve:'Set aside for a future bill',allocation:'Spending or savings allocation'},'allocation'),
+    select('funding','Funded by',{salary:'Fixed salary',extra_pay:'Extra pay',saved_reserve:'Previously saved reserve'},'salary'),
+    money('planned_amount','Planned amount (MYR)'),bill(),bucket('destination_bucket_id','Transfer destination')],
+    r=>r.label,r=>[myr(r.planned_amount),{salary:'Fixed salary',extra_pay:'Extra pay',saved_reserve:'Saved reserve'}[r.funding],
+      {bill:'Bill',reserve:'Reserve',allocation:'Allocation'}[r.kind]]),
+  finance_entries:financeItem('Transactions','transaction',[
+    date('entry_date','Date'),required('label','Description'),
+    select('kind','Type',{salary:'Salary received',extra_pay:'Extra pay received',expense:'Expense',transfer:'Transfer',adjustment:'Balance correction'},'expense'),
+    money('amount','Amount (MYR)',.01),bucket('from_bucket_id','From account or pot'),bucket('to_bucket_id','To account or pot'),
+    field('payday_month','Payday month (first day, required for salary)','date'),bill(),field('category','Category'),field('note','Notes','textarea')],
+    r=>r.label,r=>[myr(r.amount),formatDay(r.entry_date),r.kind.replace('_',' ')]),
+  finance_goals:financeItem('Savings goals','savings goal',[
+    required('name','Goal'),bucket('bucket_id','Savings pot',true),money('target_amount','Target (MYR)',.01),
+    field('target_date','Target date','date'),field('note','Notes','textarea')],
+    r=>r.name,r=>[myr(r.target_amount),r.target_date && formatDay(r.target_date),r.note]),
   student_sessions:{
     singular:'class session',
     fields:[date('session_date','Date'),select('lesson_id','Lesson',{},''),
@@ -77,10 +115,12 @@ export const features = {
   calendar_events: {
     title:'Calendar', singular:'event', icon:'▦', empty:'Nothing scheduled for this day.',
     fields:[required('title','Event'),area,
+      select('event_kind','Event type',{general:'General',work_event:'Work event',meeting:'Meeting',school_visit:'School visit',holiday:'Holiday',deadline:'Deadline'},'general'),
+      field('all_day','All-day event','checkbox'),field('is_priority','Prioritize this event','checkbox'),
       required('starts_at','Starts in Malaysia time','datetime-local',{value:ctx=>upcoming(ctx.day,'09:00')}),
       required('ends_at','Ends in Malaysia time','datetime-local',{value:ctx=>upcoming(ctx.day,'10:00')}),
       field('notes','Notes','textarea')],
-    label:r=>r.title,details:r=>[formatTime(r.starts_at) + ' – ' + formatTime(r.ends_at),r.notes]
+    label:r=>r.title,details:r=>[r.all_day ? 'All day' : formatTime(r.starts_at) + ' – ' + formatTime(r.ends_at),r.notes]
   },
   expenses: {
     title:'Expenses', singular:'expense', icon:'◈', empty:'No expenses logged this month.',
