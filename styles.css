@@ -207,3 +207,19 @@ details{margin-top:.5rem}
 .orbit-level{min-width:44px;min-height:44px}
 .orbit-student-editor .student-course-fields{background:#fbf3ff}
 .orbit-student-editor input[type=checkbox]{accent-color:#9056ab}
+
+.orbit-builder{background:linear-gradient(140deg,#fffaff,#f7edff)}
+.orbit-builder h3{font:600 clamp(1.35rem,3vw,2rem) Georgia,serif;color:#4d2c59}
+.orbit-builder .orbit-branch{margin:.6rem 0;padding:.55rem .7rem;border:1px solid #e6d7ef;border-radius:12px;background:#fffaff}
+.orbit-builder .curriculum-courses{padding:clamp(.65rem,2vw,1rem);background:#fbf3ff}
+.orbit-builder .curriculum-course_modules{background:#f0e4fa}
+.orbit-builder .curriculum-course_lessons{background:#fffbff}
+.orbit-builder .curriculum-lesson_tracks{background:#f9f2fb}
+.orbit-builder .curriculum-courses>.row strong{font:600 1.3rem Georgia,serif}
+.orbit-builder .row>.controls{flex-shrink:1}
+.orbit-builder .row strong{overflow-wrap:anywhere}
+.teaching-profile .card-heading>.controls{justify-content:flex-end;flex-shrink:1}
+@media(max-width:600px){
+  .orbit-builder .orbit-branch{padding:.4rem}
+  .orbit-builder .row>.controls{justify-content:flex-start}
+}

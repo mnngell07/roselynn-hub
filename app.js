@@ -117,7 +117,7 @@ function sync() {
   return state.pending;
 }
 
-async function mutate({table, row, values, remove = false, conflict}) {
+async function mutate({table, row, values, remove = false, conflict, rpc}) {
   if (!state.user || state.writing) return false;
   const generation = state.generation;
   state.writing = true;
@@ -128,11 +128,12 @@ async function mutate({table, row, values, remove = false, conflict}) {
     if (generation !== state.generation) return false;
     const target = db.from(table);
     let request;
-    if (remove) request = target.delete().eq('id', row.id);
+    if (rpc) request = db.rpc(rpc,values);
+    else if (remove) request = target.delete().eq('id', row.id);
     else if (row) request = target.update(values).eq('id', row.id);
     else if (conflict) request = target.upsert(values, {onConflict:conflict});
     else request = target.insert(values);
-    const {error} = await (Array.isArray(values) ? request : request.select('id').single());
+    const {error} = await (rpc || Array.isArray(values) ? request : request.select('id').single());
     if (error) throw error;
     if (generation !== state.generation) return false;
     await sync();
@@ -854,7 +855,8 @@ function legacyStudentCards() {
     const details = element('details');
     details.append(element('summary','muted','Archived students'));
     addRows(details,'students',archived,row=>({deleteEntry:false,tools:[
-      button('Restore',()=>mutate({table:'students',row,values:{archived_at:null}}))
+      button('Restore',()=>mutate({table:'students',row,values:{archived_at:null}})),
+      button('Delete student',()=>deleteStudent(row),'quiet danger')
     ]}));
     roster.append(details);
   }
@@ -870,10 +872,10 @@ function curriculumChildren(table,key,id) {
 }
 
 function curriculumCards() {
-  const builder = card('Curriculum','▤','blue',addButton('courses'));
+  const builder = card('Curriculum Builder','✦','rose',button('Add course',()=>openEditor('courses',null),'primary'));
   builder.classList.add('wide','orbit-builder');
   function branch(table,row,childTable,parents) {
-    const node = element('section','orbit-branch');
+    const node = element('section','orbit-branch curriculum-'+table);
     const add = childTable && button('Add ' + features[childTable].singular,()=>{
       const children = curriculumChildren(childTable,Object.keys(parents).at(-1),row.id);
       openEditor(childTable,null,{parentValues:parents,defaults:{position:(children.at(-1)?.position ?? -1)+1}});
@@ -899,6 +901,13 @@ function curriculumCards() {
   }
   if (!records('courses').length) builder.append(element('p','empty','Add a course to build your curriculum.'));
   return [builder];
+}
+
+async function deleteStudent(student) {
+  const confirmed = window.confirm('Permanently delete '+student.name+
+    ' and their progress, attendance, notes, reminders and linked replacements?');
+  if (confirmed) await mutate({table:'students',rpc:'delete_hub_student',
+    values:{target_student_id:student.id}});
 }
 
 function studentCards() {
@@ -942,7 +951,10 @@ function studentCards() {
     archived.append(element('summary','','Lesson notes and archived students'),group('cards',...legacyStudentCards()));
     return [dashboard,archived];
   }
-  const panel = card(student.name,'✦','rose',button('Edit student',()=>openEditor('students',student)));
+  const studentActions = group('controls',
+    button('Edit student',()=>openEditor('students',student)),
+    button('Delete student',()=>deleteStudent(student),'quiet danger'));
+  const panel = card(student.name,'✦','rose',studentActions);
   panel.classList.add('teaching-profile');
   const profileDetails=[student.subject,student.level].filter(Boolean);
   if(profileDetails.length) panel.append(element('p','meta',profileDetails.join(' · ')));
