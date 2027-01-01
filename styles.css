@@ -166,3 +166,9 @@ details{margin-top:.5rem}
 .orbit-branch{margin:.45rem 0;padding-inline-start:.55rem;border-inline-start:2px solid #e2d5ed;min-width:0}
 .orbit-branch>.row{border-top:0;padding:.25rem 0;flex-wrap:wrap}
 @media(min-width:760px){.orbit-dashboard{grid-template-columns:minmax(180px,235px) minmax(0,1fr)}}
+
+#editor{margin:auto}
+.student-course-fields{min-width:0;border:1px solid #e4d8ee;border-radius:10px;padding:.5rem .75rem}
+.student-course-fields legend{padding:0 .3rem;font-weight:650}
+.student-course-fields .check{overflow-wrap:anywhere}
+.student-course-fields input{flex-shrink:0}

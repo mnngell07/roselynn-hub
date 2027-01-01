@@ -132,7 +132,7 @@ async function mutate({table, row, values, remove = false, conflict}) {
     else if (row) request = target.update(values).eq('id', row.id);
     else if (conflict) request = target.upsert(values, {onConflict:conflict});
     else request = target.insert(values);
-    const {error} = await request.select('id').single();
+    const {error} = await (Array.isArray(values) ? request : request.select('id').single());
     if (error) throw error;
     if (generation !== state.generation) return false;
     await sync();
@@ -273,6 +273,26 @@ function openEditor(table,row,context = {}) {
   $('#edit-title').textContent = (row ? 'Edit ' : 'Add ') + feature.singular;
   $('#edit-status').textContent = '';
   $('#fields').replaceChildren(...feature.fields.map(field => fieldInput(field,row,context)));
+  if (table === 'students') {
+    editor.studentId = row?.id || crypto.randomUUID();
+    const courses = records('courses').filter(course=>!course.archived_at);
+    const enrolled = records('student_enrollments').filter(item=>item.student_id===row?.id && item.is_active);
+    const fieldset = element('fieldset','student-course-fields');
+    fieldset.append(element('legend','','Course enrollments'));
+    editor.courseIds = courses.map(course=>course.id);
+    for (const course of courses) {
+      const check = element('input');
+      check.type = 'checkbox';
+      check.name = 'enrolled_courses';
+      check.value = course.id;
+      check.checked = enrolled.some(item=>item.course_id===course.id);
+      const label = element('label','check');
+      label.append(check,course.title);
+      fieldset.append(label);
+    }
+    if (!courses.length) fieldset.append(element('p','meta','Create a course in Curriculum Builder, then edit this student to enroll them.'));
+    $('#fields').append(fieldset);
+  }
   if (feature.conflict && !row && !['dev_workspace','student_notepads'].includes(table)) {
     $('#fields').append(element('p','dialog-tip','Saving the same date' +
       (table === 'language_study' ? ' and language' : '') + ' updates that entry.'));
@@ -291,7 +311,8 @@ $('#editor').addEventListener('close', () => { editor = null; });
 $('#edit-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!editor || state.writing) return;
-  const {table,row,feature,parentValues} = editor;
+  const currentEditor = editor;
+  const {table,row,feature,parentValues,studentId,courseIds} = currentEditor;
   const form = event.currentTarget;
   const submit = form.querySelector('[type=submit]');
   const formData = new FormData(form);
@@ -316,10 +337,28 @@ $('#edit-form').addEventListener('submit', async event => {
     }
     submit.disabled = true;
     $('#edit-status').textContent = 'Saving…';
-    const saved = await mutate({
-      table,row,values:{...parentValues,...(feature.prepare ? feature.prepare(values,row) : values)},
-      conflict:feature.conflict
+    let saved = await mutate({
+      table,row,values:{...(studentId ? {id:studentId} : {}),...parentValues,...(feature.prepare ? feature.prepare(values,row) : values)},
+      conflict:studentId && !row ? 'id' : feature.conflict
     });
+    if (saved && studentId && editor === currentEditor) {
+      const selected = new Set(formData.getAll('enrolled_courses'));
+      const existing = records('student_enrollments').filter(item=>item.student_id===studentId);
+      const changes = courseIds.flatMap(course_id=>{
+        const is_active = selected.has(course_id);
+        const enrollment = existing.find(item=>item.course_id===course_id);
+        return is_active === Boolean(enrollment?.is_active) ? [] : [{student_id:studentId,course_id,is_active}];
+      });
+      if (changes.length) saved = await mutate({
+        table:'student_enrollments',values:changes,conflict:'student_id,course_id'
+      });
+      if (saved && editor === currentEditor) {
+        state.studentId = studentId;
+        state.studentSearch = '';
+        render();
+      }
+    }
+    if (editor !== currentEditor) return;
     if (saved && $('#editor').open) $('#editor').close();
     else if ($('#editor').open) $('#edit-status').textContent = state.error || 'Save interrupted. Try again.';
   } catch (error) {
@@ -858,7 +897,12 @@ function studentCards() {
   populate();
   roster.append(search,list);
   const dashboard = group('wide orbit-dashboard',roster);
-  if (!student) return [dashboard,...legacyStudentCards()];
+  if (!student) {
+    dashboard.append(card('Add your first student','♧','blue',addButton('students')));
+    const archived = element('details','card wide');
+    archived.append(element('summary','','Lesson notes and archived students'),group('cards',...legacyStudentCards()));
+    return [dashboard,archived];
+  }
   const panel = card(student.name,'♧','blue',button('Edit student',()=>openEditor('students',student)));
   const courses = records('courses').filter(row=>!row.archived_at);
   const enrollment = records('student_enrollments').filter(row=>row.student_id===student.id);
