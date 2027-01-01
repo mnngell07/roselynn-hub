@@ -23,12 +23,12 @@ function group(className, ...nodes) {
   return node;
 }
 
-const tables = [...Object.keys(features), 'daily_focus', 'habit_checkoffs', 'pre_class_checklist_checks'];
+const tables = [...Object.keys(features), 'daily_focus', 'habit_checkoffs', 'pre_class_checklist_checks', 'student_enrollments', 'student_track_levels', 'student_notepads'];
 const db = window.supabase?.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const state = {
   user: null, generation: 0, area: 'all', data: {}, loaded: false, pending: null, writing: false,
   day: today(), calendarDay: today(), calendarMode: 'month', lesson: '', roster: '',
-  teachingView: 'students', curriculumSelection: {},
+  teachingView: 'students', studentId: '', studentCourse: '', studentSearch: '',
   syncedAt: null, error: ''
 };
 let chart;
@@ -167,7 +167,7 @@ function sessionChanged(user) {
   state.roster = '';
   state.lesson = '';
   state.teachingView = 'students';
-  state.curriculumSelection = {};
+  state.studentId = state.studentCourse = state.studentSearch = '';
   captureDraft = '';
   if ($('#editor').open) $('#editor').close();
   $('#login').hidden = !!user;
@@ -221,7 +221,7 @@ function fieldInput(field, row, context) {
   let input;
   if (field.type === 'select') {
     input = element('select');
-    let options = field.options;
+    let options = context.options?.[field.key] || field.options;
     if (field.table) {
       options = Object.fromEntries(records(field.table)
         .filter(item => !item.archived_at || item.id === current)
@@ -273,7 +273,7 @@ function openEditor(table,row,context = {}) {
   $('#edit-title').textContent = (row ? 'Edit ' : 'Add ') + feature.singular;
   $('#edit-status').textContent = '';
   $('#fields').replaceChildren(...feature.fields.map(field => fieldInput(field,row,context)));
-  if (feature.conflict && !row && table !== 'dev_workspace') {
+  if (feature.conflict && !row && !['dev_workspace','student_notepads'].includes(table)) {
     $('#fields').append(element('p','dialog-tip','Saving the same date' +
       (table === 'language_study' ? ' and language' : '') + ' updates that entry.'));
   }
@@ -767,7 +767,7 @@ function timetableCards() {
     .sort((a,b)=>Object.keys(replacementStatus).indexOf(a.status)-Object.keys(replacementStatus).indexOf(b.status));
   return [timetable,listCard('replacement_classes',replacements,'coral'),checklistCard(week)];
 }
-function studentCards() {
+function legacyStudentCards() {
   const roster = listCard('students',active('students'),'blue',undefined,row=>({
     deleteEntry:false,
     tools:[
@@ -791,38 +791,231 @@ function studentCards() {
   return [roster,notesCard];
 }
 
+function curriculumChildren(table,key,id) {
+  return records(table).filter(row=>row[key]===id)
+    .sort((a,b)=>a.position-b.position || a.title.localeCompare(b.title));
+}
+
 function curriculumCards() {
-  const cards = [];
-  const selection = state.curriculumSelection;
-  function curriculumList(table, parentValues = {}) {
-    const rows = records(table).filter(row=>Object.entries(parentValues).every(([key,value])=>row[key] === value))
-      .sort((a,b)=>(a.position ?? 0) - (b.position ?? 0) || a.title.localeCompare(b.title));
-    const selected = rows.find(row=>row.id === selection[table]) || rows[0];
-    const context = {parentValues};
-    if (table !== 'courses') context.defaults = {position:rows.length ? rows.at(-1).position + 1 : 0};
-    const node = listCard(table,rows,'blue',context,row=>{
-      if (table === 'lesson_tracks') return {};
-      const assigned = row.id === selected?.id;
-      const choose = button(assigned ? 'Viewing' : 'View',()=>{
-        selection[table] = row.id;
-        render();
-        document.getElementById('curriculum-select-' + row.id)?.focus();
-      });
-      choose.id = 'curriculum-select-' + row.id;
-      choose.setAttribute('aria-label','View ' + row.title);
-      choose.setAttribute('aria-pressed',String(assigned));
-      return {tools:[choose]};
+  const builder = card('Curriculum','▤','blue',addButton('courses'));
+  builder.classList.add('wide','orbit-builder');
+  function branch(table,row,childTable,parents) {
+    const node = element('section','orbit-branch');
+    const add = childTable && button('Add ' + features[childTable].singular,()=>{
+      const children = curriculumChildren(childTable,Object.keys(parents).at(-1),row.id);
+      openEditor(childTable,null,{parentValues:parents,defaults:{position:(children.at(-1)?.position ?? -1)+1}});
     });
-    cards.push(node);
-    return selected;
+    const line = rowView(table,row,{tools:add ? [add] : []});
+    node.append(line);
+    return node;
   }
-  const course = curriculumList('courses');
-  if (!course) return cards;
-  const module = curriculumList('course_modules',{course_id:course.id});
-  if (!module) return cards;
-  const lesson = curriculumList('course_lessons',{course_id:course.id,module_id:module.id});
-  if (lesson) curriculumList('lesson_tracks',{course_id:course.id,lesson_id:lesson.id});
-  return cards;
+  for (const course of records('courses')) {
+    const courseNode = branch('courses',course,'course_modules',{course_id:course.id});
+    for (const module of curriculumChildren('course_modules','course_id',course.id)) {
+      const moduleNode = branch('course_modules',module,'course_lessons',{course_id:course.id,module_id:module.id});
+      for (const lesson of curriculumChildren('course_lessons','module_id',module.id)) {
+        const lessonNode = branch('course_lessons',lesson,'lesson_tracks',{course_id:course.id,lesson_id:lesson.id});
+        for (const track of curriculumChildren('lesson_tracks','lesson_id',lesson.id)) {
+          lessonNode.append(branch('lesson_tracks',track));
+        }
+        moduleNode.append(lessonNode);
+      }
+      courseNode.append(moduleNode);
+    }
+    builder.append(courseNode);
+  }
+  if (!records('courses').length) builder.append(element('p','empty','Add a course to build your curriculum.'));
+  return [builder];
+}
+
+function studentCards() {
+  const students = active('students');
+  const student = students.find(row=>row.id===state.studentId) || students[0];
+  const roster = card('Students','♧','blue',addButton('students'));
+  const search = element('input');
+  search.type = 'search';
+  search.placeholder = 'Search students';
+  search.setAttribute('aria-label','Search students');
+  search.value = state.studentSearch;
+  const list = group('orbit-roster');
+  function populate() {
+    const query = search.value.trim().toLowerCase();
+    list.replaceChildren();
+    for (const row of students.filter(item=>item.name.toLowerCase().includes(query))) {
+      const choose = button(row.name,()=>{
+        state.studentId = row.id;
+        state.studentCourse = '';
+        render();
+        document.getElementById('student-' + row.id)?.focus();
+      },'quiet');
+      choose.id = 'student-' + row.id;
+      choose.setAttribute('aria-pressed',String(row.id===student?.id));
+      list.append(choose);
+    }
+    if (!list.children.length) list.append(element('p','empty','No students found.'));
+  }
+  search.addEventListener('input',()=>{state.studentSearch=search.value;populate();});
+  populate();
+  roster.append(search,list);
+  const dashboard = group('wide orbit-dashboard',roster);
+  if (!student) return [dashboard,...legacyStudentCards()];
+  const panel = card(student.name,'♧','blue',button('Edit student',()=>openEditor('students',student)));
+  const courses = records('courses').filter(row=>!row.archived_at);
+  const enrollment = records('student_enrollments').filter(row=>row.student_id===student.id);
+  const enrolled = courses.filter(course=>enrollment.some(row=>row.course_id===course.id && row.is_active));
+  const course = enrolled.find(row=>row.id===state.studentCourse) || enrolled[0];
+  const settings = element('details','orbit-enroll');
+  settings.append(element('summary','','Course enrollments'));
+  for (const item of courses) {
+    const row = enrollment.find(entry=>entry.course_id===item.id);
+    const check = element('input');
+    check.type='checkbox';
+    check.checked=!!row?.is_active;
+    check.addEventListener('change',async ()=>{
+      check.disabled=true;
+      const saved=await mutate({table:'student_enrollments',row,values:{
+        student_id:student.id,course_id:item.id,is_active:check.checked},conflict:'student_id,course_id'});
+      if (!saved) check.checked=!!row?.is_active;
+      check.disabled=false;
+      const current=document.querySelector('.orbit-enroll');
+      if(current) current.open=true;
+    });
+    const label=element('label','check');
+    label.append(check,item.title);
+    settings.append(label);
+  }
+  panel.append(settings);
+  const sessions = descending(records('student_sessions').filter(row=>row.student_id===student.id),'session_date');
+  if (course) {
+    const select=element('select');
+    const label=element('label','','Active course');
+    for (const item of enrolled) {
+      const option=element('option','',item.title);
+      option.value=item.id;
+      select.append(option);
+    }
+    select.value=course.id;
+    select.addEventListener('change',()=>{state.studentCourse=select.value;render();});
+    label.append(select);
+    panel.append(label,studentProgress(student,course,sessions));
+  }
+  const history=card('Class history','▦','blue',course && button('Log session',()=>editStudentSession(student,course)));
+  const filter=element('select');
+  for(const [value,label] of [['all','All sessions'],['pending','Absences needing replacement']]){
+    const option=element('option','',label);
+    option.value=value;
+    filter.append(option);
+  }
+  filter.setAttribute('aria-label','Filter class history');
+  history.append(filter);
+  const linked=new Set(sessions.map(row=>row.replaces_session_id));
+  for (const row of sessions) {
+    const info=group('',element('strong','',formatDay(row.session_date)),
+      badge(sessionLabels[row.status],row.status==='absent'?'alert':'done'),
+      element('p','meta',[get('courses',row.course_id)?.title,get('course_lessons',row.lesson_id)?.title].filter(Boolean).join(' · ')));
+    if(row.note) info.append(element('p','',row.note));
+    const entry=group('row',info,group('controls',
+      button('Edit',()=>editStudentSession(student,get('courses',row.course_id),row)),
+      button('Delete',()=>removeRow('student_sessions',row),'quiet danger')));
+    history.append(entry);
+    filter.addEventListener('change',()=>{entry.hidden=filter.value==='pending' && (row.status!=='absent' || linked.has(row.id));});
+  }
+  if(!sessions.length) history.append(element('p','empty','No sessions logged.'));
+  const notes=getStudentNotes(student);
+  const reminders=card('Reminders checklist','✓','blue',addButton('student_reminders',{parentValues:{student_id:student.id}}));
+  for(const row of records('student_reminders').filter(item=>item.student_id===student.id)){
+    const check=element('input');
+    check.type='checkbox';
+    check.checked=!!row.completed_at;
+    check.addEventListener('change',async ()=>{
+      if(!await mutate({table:'student_reminders',row,values:{completed_at:check.checked?new Date().toISOString():null}})) check.checked=!!row.completed_at;
+    });
+    const label=element('label','check');
+    label.append(check,row.label);
+    reminders.append(group('row',label,button('Delete',()=>removeRow('student_reminders',row),'quiet danger')));
+  }
+  dashboard.append(group('orbit-stack',panel,history,group('cards',notes,reminders)));
+  const legacy=element('details','card wide');
+  legacy.append(element('summary','','Lesson notes and archived students'),group('cards',...legacyStudentCards()));
+  return [dashboard,legacy];
+}
+
+function studentProgress(student,course,sessions) {
+  const progress=records('student_track_levels').filter(row=>row.student_id===student.id && row.course_id===course.id);
+  const tracks=records('lesson_tracks').filter(row=>row.course_id===course.id);
+  const total=tracks.reduce((sum,row)=>sum+row.level_count,0);
+  const stats=group('orbit-stats',
+    group('',element('p','meta','Levels complete'),element('strong','',progress.length+' / '+total)),
+    group('',element('p','meta','Class sessions'),element('strong','',sessions.filter(row=>row.course_id===course.id).length)));
+  const node=group('orbit-progress',stats);
+  for(const module of curriculumChildren('course_modules','course_id',course.id)){
+    const details=element('details','orbit-module');
+    details.open=true;
+    details.append(element('summary','',module.title));
+    for(const lesson of curriculumChildren('course_lessons','module_id',module.id)){
+      const lessonNode=group('orbit-lesson',element('h4','',lesson.title));
+      for(const track of curriculumChildren('lesson_tracks','lesson_id',lesson.id)){
+        const levels=group('orbit-levels');
+        const completed=new Map(progress.filter(row=>row.track_id===track.id).map(row=>[row.level_number,row]));
+        for(let number=1;number<=track.level_count;number++){
+          const row=completed.get(number);
+          const control=button(String(number),async ()=>{
+            control.disabled=true;
+            await mutate({table:'student_track_levels',row,remove:!!row,conflict:'student_id,track_id,level_number',
+              values:{student_id:student.id,course_id:course.id,track_id:track.id,level_count:track.level_count,level_number:number}});
+            control.disabled=false;
+          },'orbit-level');
+          control.setAttribute('aria-label',track.title+' level '+number);
+          control.setAttribute('aria-pressed',String(!!row));
+          levels.append(control);
+        }
+        lessonNode.append(group('orbit-track',element('p','',track.title),levels));
+      }
+      details.append(lessonNode);
+    }
+    node.append(details);
+  }
+  return node;
+}
+
+const sessionLabels={attended:'Attended',absent:'Absent',replacement:'Replacement'};
+
+function editStudentSession(student,course,row) {
+  if(!course) return;
+  const lessons=records('course_lessons').filter(item=>item.course_id===course.id);
+  if(!lessons.length){
+    state.error='Add a lesson to '+course.title+' before logging a session.';
+    renderStatus();
+    return;
+  }
+  const otherLinks=new Set(records('student_sessions').filter(item=>item.id!==row?.id).map(item=>item.replaces_session_id));
+  const absences=records('student_sessions').filter(item=>item.student_id===student.id &&
+    item.course_id===course.id && item.status==='absent' && !otherLinks.has(item.id));
+  openEditor('student_sessions',row,{parentValues:{student_id:student.id,course_id:course.id},
+    defaults:{lesson_id:lessons[0].id},options:{replaces_session_id:{'':'None',
+      ...Object.fromEntries(absences.map(item=>[item.id,formatDay(item.session_date)+' · '+(get('course_lessons',item.lesson_id)?.title || 'Lesson')]))},
+      lesson_id:Object.fromEntries(lessons.map(item=>[item.id,(get('course_modules',item.module_id)?.title || '')+' · '+item.title]))}});
+}
+
+function getStudentNotes(student) {
+  const row=records('student_notepads').find(item=>item.student_id===student.id);
+  const notes=card('Sticky notepad','✎','blue',button('Edit notes',()=>openEditor('student_notepads',row,
+    {parentValues:{student_id:student.id}})));
+  notes.append(element('p','parking-note',row?.content || 'No notes yet.'));
+  return notes;
+}
+
+function exportHubBackup() {
+  const blob = new Blob([JSON.stringify({version:1,exported_at:new Date().toISOString(),
+    tables:state.data},null,2)],{type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const link = element('a');
+  link.href = url;
+  link.download = 'roselynn-hub-' + today() + '.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
 function teachingSection() {
@@ -845,6 +1038,7 @@ function teachingSection() {
     nav.append(tab);
   }
   block.insertBefore(nav,block.lastChild);
+  block.append(button('Download JSON backup',exportHubBackup));
   return block;
 }
 

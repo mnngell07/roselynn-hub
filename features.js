@@ -45,6 +45,16 @@ function curriculumItem(title, singular, fields, details = () => []) {
 const position = required('position','Display order','number',{min:0,value:0});
 
 export const features = {
+  student_sessions:{
+    singular:'class session',
+    fields:[date('session_date','Date'),select('lesson_id','Lesson',{},''),
+      select('status','Status',{attended:'Attended',absent:'Absent',replacement:'Replacement'},'attended'),
+      field('replaces_session_id','Replaces absence (optional)','select',{options:{'':'None'}}),
+      field('note','Session note','textarea')],
+    prepare:values=>({...values,replaces_session_id:values.status==='replacement' ? values.replaces_session_id : null})
+  },
+  student_notepads:{singular:'sticky note',fields:[field('content','Notes','textarea')],conflict:'student_id'},
+  student_reminders:{singular:'reminder',fields:[required('label','Reminder')]},
   courses:curriculumItem('Courses','course',[field('description','Description','textarea')],row=>[row.description]),
   course_modules:curriculumItem('Modules','module',[position]),
   course_lessons:curriculumItem('Lessons','lesson',[position]),

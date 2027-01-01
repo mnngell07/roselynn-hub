@@ -132,3 +132,37 @@ details{margin-top:.5rem}
   .teaching-tabs{width:100%;flex-wrap:wrap}
   .teaching-tabs button{white-space:normal;text-align:left}
 }
+
+.curriculum{width:min(100%,49rem)}
+.curriculum-tier + .curriculum-tier{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)}
+.curriculum-heading{display:flex;align-items:center;justify-content:space-between;gap:.65rem;margin-bottom:.35rem}
+.curriculum-heading .meta{margin-top:.2rem;overflow-wrap:anywhere}
+.curriculum-add{border-color:#e4d8ee;color:#653c82;background:#faf5ff}
+.curriculum-item{align-items:center;flex-wrap:nowrap;padding:.25rem 0}
+.curriculum-item-title{min-width:0;flex:1}
+.curriculum-choice{border:0;border-inline-start:3px solid transparent;border-radius:7px;background:transparent;color:var(--ink);display:block;max-width:100%;padding:.4rem .65rem;text-align:left;font:inherit;font-weight:650;overflow-wrap:anywhere}
+.curriculum-choice:hover{background:#f8f1fc}
+.curriculum .curriculum-choice[aria-pressed=true]{border-inline-start-color:#ba84d8;background:#f3e7fb;color:#522b72}
+.curriculum-item .quiet{font-weight:550}
+.curriculum-item-title .meta{margin:.2rem 0 0 .65rem}
+
+.orbit-dashboard{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-items:start}
+.orbit-stack,.orbit-roster{display:grid;gap:.6rem;min-width:0}
+.orbit-roster{margin-top:.55rem;max-height:18rem;overflow:auto}
+.orbit-roster button{text-align:left;white-space:normal;overflow-wrap:anywhere}
+.orbit-roster button[aria-pressed=true]{background:#def6eb;color:#165841}
+.orbit-enroll,.orbit-progress{margin:.8rem 0}
+.orbit-stats{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-bottom:.8rem}
+.orbit-stats>div{padding:.7rem;border-radius:10px;background:#edf8f2}
+.orbit-stats strong{font-size:1.3rem;color:#165841}
+.orbit-module{border:1px solid #e0eae5;border-radius:10px;margin:.5rem 0}
+.orbit-module summary{padding:.65rem;background:#f2f9f5;font-weight:650}
+.orbit-lesson{padding:.65rem;border-top:1px solid #e0eae5}
+.orbit-lesson h4{margin:0;font-size:.95rem}
+.orbit-track{margin-top:.55rem}
+.orbit-levels{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.25rem}
+.orbit-level{min-width:40px;min-height:42px;border:1px solid #cfdfd6;border-radius:7px;background:#f5faf7;color:#24533e}
+.orbit-level[aria-pressed=true]{background:#a7efcb;border-color:#68c596;color:#13422d;font-weight:750}
+.orbit-branch{margin:.45rem 0;padding-inline-start:.55rem;border-inline-start:2px solid #e2d5ed;min-width:0}
+.orbit-branch>.row{border-top:0;padding:.25rem 0;flex-wrap:wrap}
+@media(min-width:760px){.orbit-dashboard{grid-template-columns:minmax(180px,235px) minmax(0,1fr)}}
