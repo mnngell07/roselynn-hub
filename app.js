@@ -28,7 +28,7 @@ const db = window.supabase?.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const state = {
   user: null, generation: 0, area: 'all', data: {}, loaded: false, pending: null, writing: false,
   day: today(), calendarDay: today(), calendarMode: 'month', lesson: '', roster: '',
-  hubPage: 'Today', financePage: 'Payday', financeMonth: today().slice(0,7), teachingView: 'students', studentId: '', studentCourse: '', studentSearch: '',
+  hubPage: 'Today', financePage: 'Payday', financeMonth: today().slice(0,7), teachingView: 'students', studentId: '', studentCourse: '', studentSearch: '', studentPanel: 'Progress',
   syncedAt: null, error: ''
 };
 let chart;
@@ -171,6 +171,7 @@ function sessionChanged(user) {
   state.lesson = '';
   state.teachingView = 'students';
   state.studentId = state.studentCourse = state.studentSearch = '';
+  state.studentPanel = 'Progress';
   captureDraft = '';
   if ($('#editor').open) $('#editor').close();
   document.querySelector('.hero').hidden = false;
@@ -903,7 +904,8 @@ function curriculumCards() {
 function studentCards() {
   const students = active('students');
   const student = students.find(row=>row.id===state.studentId) || students[0];
-  const roster = card('Students','♧','blue',addButton('students'));
+  const roster = card('Students','♧','');
+  roster.classList.add('teaching-roster-card');
   const search = element('input');
   search.type = 'search';
   search.placeholder = 'Search students';
@@ -917,6 +919,7 @@ function studentCards() {
       const choose = button(row.name,()=>{
         state.studentId = row.id;
         state.studentCourse = '';
+        state.studentPanel = 'Progress';
         render();
         document.getElementById('student-' + row.id)?.focus();
       },'quiet');
@@ -928,15 +931,26 @@ function studentCards() {
   }
   search.addEventListener('input',()=>{state.studentSearch=search.value;populate();});
   populate();
-  roster.append(search,list);
+  const addStudent=button('Add student',()=>openEditor('students',null),'primary');
+  roster.append(search,list,addStudent);
   const dashboard = group('wide orbit-dashboard',roster);
   if (!student) {
-    dashboard.append(card('Add your first student','♧','blue',addButton('students')));
+    const welcome=card('Your classroom','✦','rose');
+    welcome.append(element('p','empty','Add a student to start tracking lessons and progress.'));
+    dashboard.append(welcome);
     const archived = element('details','card wide');
     archived.append(element('summary','','Lesson notes and archived students'),group('cards',...legacyStudentCards()));
     return [dashboard,archived];
   }
-  const panel = card(student.name,'♧','blue',button('Edit student',()=>openEditor('students',student)));
+  const panel = card(student.name,'✦','rose',button('Edit student',()=>openEditor('students',student)));
+  panel.classList.add('teaching-profile');
+  const profileDetails=[student.subject,student.level].filter(Boolean);
+  if(profileDetails.length) panel.append(element('p','meta',profileDetails.join(' · ')));
+  const week=teachingWeek(today());
+  const next=[...week.classes,...week.replacements].filter(item=>item.row.student_id===student.id && Date.parse(item.time)>=Date.now())
+    .sort((a,b)=>Date.parse(a.time)-Date.parse(b.time))[0];
+  if(next) panel.append(group('teaching-next',element('strong','','Next this week'),
+    element('p','meta',formatDay(next.day)+' · '+localDateTime(next.time).slice(11)+' · '+(next.row.title || 'Replacement class'))));
   const courses = records('courses').filter(row=>!row.archived_at);
   const enrollment = records('student_enrollments').filter(row=>row.student_id===student.id);
   const enrolled = courses.filter(course=>enrollment.some(row=>row.course_id===course.id && row.is_active));
@@ -974,7 +988,7 @@ function studentCards() {
     select.value=course.id;
     select.addEventListener('change',()=>{state.studentCourse=select.value;render();});
     label.append(select);
-    panel.append(label,studentProgress(student,course,sessions));
+    panel.append(label);
   }
   const history=card('Class history','▦','blue',course && button('Log session',()=>editStudentSession(student,course)));
   const filter=element('select');
@@ -1011,7 +1025,22 @@ function studentCards() {
     label.append(check,row.label);
     reminders.append(group('row',label,button('Delete',()=>removeRow('student_reminders',row),'quiet danger')));
   }
-  dashboard.append(group('orbit-stack',panel,history,group('cards',notes,reminders)));
+  const progress = course ? studentProgress(student,course,sessions) :
+    element('p','empty','Enroll this student in a course to track lesson progress.');
+  const studentViews = {Progress:progress, History:history, 'Notes & reminders':group('cards',notes,reminders)};
+  const tabs = element('nav','tabs student-view-tabs');
+  tabs.setAttribute('aria-label','Student profile views');
+  for (const label of Object.keys(studentViews)) {
+    const control = button(label,()=>{
+      state.studentPanel=label;
+      render();
+      document.querySelector('.student-view-tabs [aria-pressed="true"]')?.focus();
+    });
+    control.setAttribute('aria-pressed',String(state.studentPanel===label));
+    tabs.append(control);
+  }
+  panel.append(tabs);
+  dashboard.append(group('orbit-stack',panel,studentViews[state.studentPanel]));
   const legacy=element('details','card wide');
   legacy.append(element('summary','','Lesson notes and archived students'),group('cards',...legacyStudentCards()));
   return [dashboard,legacy];
@@ -1024,7 +1053,13 @@ function studentProgress(student,course,sessions) {
   const stats=group('orbit-stats',
     group('',element('p','meta','Levels complete'),element('strong','',progress.length+' / '+total)),
     group('',element('p','meta','Class sessions'),element('strong','',sessions.filter(row=>row.course_id===course.id).length)));
-  const node=group('orbit-progress',stats);
+  const percent=total ? Math.round(progress.length/total*100) : 0;
+  const meter=element('progress','student-progress-meter');
+  meter.max=100;
+  meter.value=percent;
+  meter.setAttribute('aria-label','Course progress');
+  const node=group('orbit-progress',stats,group('teaching-progress-caption',element('span','meta','Course progress'),element('strong','',percent+'%')),meter);
+  if (!tracks.length) node.append(element('p','empty','Add tracks in Curriculum Builder to start recording levels.'));
   for(const module of curriculumChildren('course_modules','course_id',course.id)){
     const details=element('details','orbit-module');
     details.open=true;

@@ -173,12 +173,6 @@ details{margin-top:.5rem}
 .student-course-fields .check{overflow-wrap:anywhere}
 .student-course-fields input{flex-shrink:0}
 
-#editor.orbit-student-editor{background:#192125;color:#ecf2ef;border-color:#303d43;color-scheme:dark}
-.orbit-student-editor label,.orbit-student-editor legend,.orbit-student-editor .meta,.orbit-student-editor .quiet{color:#c2d1d3}
-.orbit-student-editor input:not([type=checkbox]){background:#212b30;border-color:#44545b;color:#ecf2ef}
-.orbit-student-editor .student-course-fields{border-color:#44545b}
-.orbit-student-editor input[type=checkbox]{accent-color:#36d98b}
-.orbit-student-editor form>.primary{background:#36d98b;border-color:#36d98b;color:#10271c}
 
 .today-panels{align-items:start}
 .today-panels .weekly-agenda{grid-row:1 / span 2}
@@ -193,3 +187,23 @@ details{margin-top:.5rem}
 @media(max-width:699px){.today-panels .weekly-agenda,.today-panels #capture{grid-row:auto;grid-column:auto}}
 .spending-category{margin-top:.4rem}
 .spending-bar{display:block;width:100%;height:.55rem;accent-color:#a775bc}
+
+.teaching-roster-card{background:#fbf4ff;min-width:0}
+.teaching-roster-card>.primary{width:100%;margin-top:.65rem}
+.teaching-roster-card .orbit-roster button[aria-pressed=true]{color:#56316e;background:#edddfa}
+.teaching-profile{background:linear-gradient(135deg,#fffaff,#f6eaff);min-width:0}
+.teaching-profile h3{font:600 clamp(1.35rem,3vw,2rem) Georgia,serif;overflow-wrap:anywhere}
+.teaching-next{background:#f0e3fa;padding:.7rem .85rem;border-radius:10px;margin:.7rem 0}
+.student-view-tabs{margin:.8rem 0 0;max-width:100%;flex-wrap:wrap}
+.student-view-tabs button{white-space:normal}
+.orbit-progress{padding:.75rem;border-radius:15px;background:#fffaff;border:1px solid #e9daef}
+.orbit-stats>div{background:#f5ebfb}
+.orbit-stats strong{color:#603d75}
+.teaching-progress-caption{display:flex;justify-content:space-between;gap:.5rem;margin-top:.7rem}
+.student-progress-meter{display:block;width:100%;height:.6rem;margin:.25rem 0 .8rem;accent-color:#8d58a9}
+.orbit-module{border-color:#e9daef;overflow:hidden}
+.orbit-module summary{background:#f5ecfa}
+.orbit-lesson{border-color:#eee2f3}
+.orbit-level{min-width:44px;min-height:44px}
+.orbit-student-editor .student-course-fields{background:#fbf3ff}
+.orbit-student-editor input[type=checkbox]{accent-color:#9056ab}
