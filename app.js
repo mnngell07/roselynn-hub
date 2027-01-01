@@ -28,7 +28,7 @@ const db = window.supabase?.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const state = {
   user: null, generation: 0, area: 'all', data: {}, loaded: false, pending: null, writing: false,
   day: today(), calendarDay: today(), calendarMode: 'month', lesson: '', roster: '',
-  hubPage: 'Today', financePage: 'Payday', financeMonth: today().slice(0,7), teachingView: 'students', studentId: '', studentCourse: '', studentSearch: '', studentPanel: 'Progress',
+  hubPage: 'Today', financePage: 'Payday', financeMonth: today().slice(0,7), teachingView: 'students', studentId: '', studentCourse: '', studentSearch: '', studentPanel: 'Progress', teachingDay: '', replacementFilter: 'all',
   syncedAt: null, error: ''
 };
 let chart;
@@ -173,6 +173,8 @@ function sessionChanged(user) {
   state.teachingView = 'students';
   state.studentId = state.studentCourse = state.studentSearch = '';
   state.studentPanel = 'Progress';
+  state.teachingDay = '';
+  state.replacementFilter = 'all';
   captureDraft = '';
   if ($('#editor').open) $('#editor').close();
   document.querySelector('.hero').hidden = false;
@@ -821,15 +823,47 @@ function checklistCard(week) {
   return node;
 }
 function timetableCards() {
-  const week = teachingWeek();
-  const classes = [...week.classes].sort((a,b)=>Date.parse(a.time) - Date.parse(b.time));
-  const timetable = card('Weekly timetable','▦','blue',addButton('teaching_classes'));
-  const weekMove = delta => {state.calendarDay = shiftDay(week.start,delta*7);render();};
-  timetable.append(group('calendar-head',button('Previous',()=>weekMove(-1)),
-    element('strong','',formatDay(week.start) + ' – ' + formatDay(week.end)),
-    button('Next',()=>weekMove(1))));
-  addRows(timetable,'teaching_classes',classes.map(lesson=>lesson.row));
-  const outOfWeek = records('teaching_classes').filter(row=>!classes.some(item=>item.row.id === row.id));
+  const week = teachingWeek(state.teachingDay || today());
+  const timetable = card('Weekly timetable','▦','rose',
+    button('Add class',()=>openEditor('teaching_classes',null),'primary'));
+  timetable.classList.add('teaching-week','wide');
+  const weekMove = (day,id) => {
+    state.teachingDay = day;
+    render();
+    document.getElementById(id)?.focus();
+  };
+  const controls = [
+    ['Previous',shiftDay(week.start,-7),'teaching-previous'],
+    ['This week',today(),'teaching-current'],
+    ['Next',shiftDay(week.start,7),'teaching-next-week']
+  ].map(([label,day,id])=>{
+    const control=button(label,()=>weekMove(day,id));
+    control.id=id;
+    return control;
+  });
+  timetable.append(group('teaching-week-heading',
+    element('strong','',formatDay(week.start)+' – '+formatDay(week.end)),group('controls',...controls)));
+  const lessons = [
+    ...week.classes.map(item=>({...item,table:'teaching_classes'})),
+    ...week.replacements.map(item=>({...item,table:'replacement_classes'}))
+  ].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time));
+  for (const day of new Set(lessons.map(item=>item.day))) {
+    const lane=element('section','teaching-day-lane');
+    const label=atDate(day).toLocaleDateString('en-MY',{timeZone:'UTC',weekday:'long',day:'numeric',month:'short'});
+    lane.append(element('h4','',label));
+    for(const item of lessons.filter(lesson=>lesson.day===day)){
+      const replacement=item.table==='replacement_classes';
+      const title=replacement ? item.row.student_name : item.row.title;
+      lane.append(group('row',
+        group('',element('p','meta',localDateTime(item.time).slice(11)),
+          button(title,()=>openEditor(item.table,item.row),'quiet teaching-lesson-title')),
+        badge(replacement ? replacementStatus[item.row.status]+' replacement' : 'Regular class',
+          replacement ? 'alert' : 'teaching')));
+    }
+    timetable.append(lane);
+  }
+  if (!lessons.length) timetable.append(element('p','empty','No regular or replacement classes scheduled this week.'));
+  const outOfWeek = records('teaching_classes').filter(row=>!week.classes.some(item=>item.row.id===row.id));
   if (outOfWeek.length) {
     const details = element('details');
     details.append(element('summary','muted','Other recurring classes'));
@@ -839,7 +873,30 @@ function timetableCards() {
 
   const replacements = descending(records('replacement_classes'),'missed_date')
     .sort((a,b)=>Object.keys(replacementStatus).indexOf(a.status)-Object.keys(replacementStatus).indexOf(b.status));
-  return [timetable,listCard('replacement_classes',replacements,'coral'),checklistCard(week)];
+  const manager=card('Replacements','↻','rose',
+    button('Add replacement',()=>openEditor('replacement_classes',null),'primary'));
+  manager.classList.add('teaching-replacements');
+  const filter=element('select');
+  for(const [value,label] of Object.entries({all:'All statuses',...replacementStatus})){
+    const option=element('option','',label);
+    option.value=value;
+    filter.append(option);
+  }
+  filter.value=state.replacementFilter;
+  filter.id='teaching-replacement-filter';
+  filter.addEventListener('change',()=>{
+    state.replacementFilter=filter.value;
+    render();
+    document.getElementById(filter.id)?.focus();
+  });
+  const label=element('label','','Filter replacements');label.append(filter);
+  manager.append(label);
+  const visible=replacements.filter(row=>state.replacementFilter==='all' || row.status===state.replacementFilter);
+  if(visible.length) addRows(manager,'replacement_classes',visible);
+  else manager.append(element('p','empty','No replacements match this view.'));
+  const checklist=checklistCard(week);
+  checklist.classList.add('teaching-preclass');
+  return [timetable,manager,checklist];
 }
 function legacyStudentCards() {
   const roster = listCard('students',active('students'),'blue',undefined,row=>({
