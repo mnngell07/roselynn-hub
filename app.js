@@ -304,6 +304,7 @@ function openEditor(table,row,context = {}) {
       if (student) form.elements.student_name.value = student.name;
     });
   }
+  $('#editor').classList.toggle('orbit-student-editor',table === 'students');
   $('#editor').showModal();
 }
 $('#cancel-edit').addEventListener('click', () => $('#editor').close());
